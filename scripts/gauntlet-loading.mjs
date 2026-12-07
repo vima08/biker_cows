@@ -36,12 +36,13 @@ try {
     return page;
   };
   const page = await freshPage();
-  const cover = gate(), portraits = gate(), panels = [gate(), gate(), gate(), gate()];
-  const requests = { cover: 0, portraits: 0, panels: [0, 0, 0, 0] };
+  // Intro panels 01 and 02 share beach-02 (camera move): three files gate four panels.
+  const cover = gate(), portraits = gate(), panels = [gate(), gate(), gate()];
+  const requests = { cover: 0, portraits: 0, panels: [0, 0, 0] };
   await page.route('**/assets/venus-title-key-art.jpg', async route => { requests.cover++; await cover.promise; await route.continue(); });
   await page.route('**/assets/ui/cow-portraits-sheet.webp', async route => { requests.portraits++; await portraits.promise; await route.continue(); });
   await page.route('**/assets/intro/*.jpg', async route => {
-    const index = Number(route.request().url().match(/beach-0(\d)/)[1]) - 1;
+    const index = Number(route.request().url().match(/beach-0(\d)/)[1]) - 2;
     requests.panels[index]++; await panels[index].promise; await route.continue();
   });
   await page.goto(base, { waitUntil: 'domcontentloaded' });
@@ -62,17 +63,17 @@ try {
   await waitFor(page, () => window.__BCFV_DEBUG__.snapshot().state === 'select');
   await page.keyboard.press('Enter');
   await waitFor(page, () => window.__BCFV_DEBUG__.snapshot().loading?.scene === 'intro');
-  for (let index = 0; index < 3; index++) {
+  for (let index = 0; index < 2; index++) {
     panels[index].release();
     await waitFor(page, count => window.__BCFV_DEBUG__.snapshot().loading?.ready === count, index + 1);
   }
   let intro = await snapshot(page);
-  assert.equal(intro.loading.percent, 75); assert.equal(intro.intro.time, 0); assert.equal(intro.intro.skippable, false);
+  assert.equal(intro.loading.percent, 66); assert.equal(intro.intro.time, 0); assert.equal(intro.intro.skippable, false);
   await page.keyboard.press('Escape'); await page.keyboard.press('Enter'); await page.waitForTimeout(200);
   intro = await snapshot(page);
   assert.equal(intro.loading.scene, 'intro'); assert.equal(intro.intro.panel, 0); assert.equal(intro.intro.time, 0);
-  await page.locator('canvas').screenshot({ path: path.join(output, 'intro-75-percent.png') });
-  panels[3].release();
+  await page.locator('canvas').screenshot({ path: path.join(output, 'intro-66-percent.png') });
+  panels[2].release();
   await waitFor(page, () => window.__BCFV_DEBUG__.snapshot().state === 'intro' && window.__BCFV_DEBUG__.snapshot().intro.time > .05);
   await page.keyboard.press('Enter');
   await waitFor(page, () => window.__BCFV_DEBUG__.snapshot().intro?.panel === 1);
@@ -81,7 +82,7 @@ try {
   await page.evaluate(() => window.__BCFV_DEBUG__.gotoScene('title'));
   await page.keyboard.press('Enter');
   await waitFor(page, () => window.__BCFV_DEBUG__.snapshot().state === 'select');
-  assert.deepEqual(requests, { cover: 1, portraits: 1, panels: [1, 1, 1, 1] }, 'Loaded assets are reused');
+  assert.deepEqual(requests, { cover: 1, portraits: 1, panels: [1, 1, 1] }, 'Loaded assets are reused');
   check('Cold browser: cover, portraits, intro gates; progress; frozen inputs/timers; reuse');
   await page.context().close();
 
@@ -118,7 +119,7 @@ try {
   check('Failed cover and portraits can be retried'); await retry.context().close();
 
   const fallback = await freshPage();
-  await fallback.route('**/assets/intro/venus-beach-01-rest.jpg', route => route.abort('failed'));
+  await fallback.route('**/assets/intro/venus-beach-03-jackets.jpg', route => route.abort('failed'));
   await fallback.goto(`${base}?scene=intro`, { waitUntil: 'domcontentloaded' });
   await waitFor(fallback, () => window.__BCFV_DEBUG__?.snapshot().loading?.failed === 1);
   assert.equal((await snapshot(fallback)).intro.time, 0);

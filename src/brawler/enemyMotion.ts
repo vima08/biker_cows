@@ -161,10 +161,16 @@ function bossPose(enemy: BrawlerEnemy): EnemyMotionPose {
   });
 }
 
+/*
+ * Cel 3 of every gang row is an attack authored facing the OPPOSITE way (see
+ * attackContactFrame). It must never be used for hit reactions or deaths:
+ * flashing it on every combo hit read as the enemy spinning back and forth.
+ * Reactions use the idle/walk cels of the enemy's own row plus transforms.
+ */
 function commonDeathPose(enemy: BrawlerEnemy, base: number): EnemyMotionPose {
   const progress = clamp01(enemy.phase / .78);
   const facing = enemy.facing;
-  if (progress < .2) return pose(base + 3, { reactionPhase: 'impact', offsetX: facing * 5, rotation: facing * .04, scaleX: 1.04, scaleY: .97 });
+  if (progress < .2) return pose(base, { reactionPhase: 'impact', offsetX: facing * 5, rotation: facing * .06, scaleX: 1.04, scaleY: .96 });
   if (progress < .58) {
     const collapse = (progress - .2) / .38;
     const classLean = enemy.kind === 'bruiser' ? .035 : enemy.kind === 'shocker' ? .16 : .1;
@@ -195,7 +201,7 @@ function commonPose(enemy: BrawlerEnemy): EnemyMotionPose {
   if (enemy.dead) return commonDeathPose(enemy, base);
   if (enemy.reactionTimer > 0) {
     const progress = reactionProgress(enemy);
-    if (progress < .3) return pose(base + 3, { reactionPhase: 'impact', offsetX: enemy.reactionDirection * 4, rotation: enemy.reactionDirection * .045, scaleX: 1.035, scaleY: .97 });
+    if (progress < .3) return pose(base, { reactionPhase: 'impact', offsetX: enemy.reactionDirection * 5, rotation: enemy.reactionDirection * .075, scaleX: 1.035, scaleY: .96 });
     if (progress < .7) return pose(base + 2, { reactionPhase: 'recoil', offsetX: enemy.reactionDirection * 7, offsetY: enemy.kind === 'shocker' ? -2 : 0, rotation: enemy.reactionDirection * (enemy.kind === 'bruiser' ? .028 : .07), scaleX: enemy.kind === 'bruiser' ? 1.06 : 1.02, scaleY: enemy.kind === 'bruiser' ? .95 : .985 });
     return pose(base + 1, { reactionPhase: 'recovery', offsetX: enemy.reactionDirection * 3, rotation: -enemy.reactionDirection * .018 });
   }

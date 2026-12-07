@@ -2,7 +2,7 @@ import { chromium } from 'playwright-core';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-const baseURL=process.env.BCFV_URL??'http://127.0.0.1:4173';
+const baseURL=process.env.BCFV_URL??'http://127.0.0.1:4173/biker_cows';
 const browser=await chromium.launch({executablePath:process.env.BCFV_BROWSER??'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',headless:true,args:['--no-sandbox','--disable-gpu','--use-angle=swiftshader','--enable-unsafe-swiftshader','--mute-audio']});
 const page=await browser.newPage({viewport:{width:960,height:540}}),errors=[],outputDir=path.resolve('.gauntlet/debug-scenes');
 await mkdir(outputDir,{recursive:true});

@@ -62,6 +62,10 @@ export interface BrawlerEnemy {
   hp: number;
   maxHp: number;
   facing: 1 | -1;
+  /** Seconds before the enemy may turn again; prevents per-frame facing flips. */
+  turnHold?: number;
+  /** Eased sprite root offset; follows -facing * stagingOffset without a pop. */
+  rootShift?: number;
   moving: boolean;
   gaitDistance: number;
   attackTimer: number;

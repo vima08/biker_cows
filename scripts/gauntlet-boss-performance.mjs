@@ -2,7 +2,7 @@ import { chromium } from 'playwright-core';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-const baseURL = process.env.BCFV_URL ?? 'http://127.0.0.1:4173';
+const baseURL = process.env.BCFV_URL ?? 'http://127.0.0.1:4173/biker_cows';
 const executablePath = process.env.BCFV_BROWSER ?? 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const outputDir = path.resolve(process.env.BCFV_CAPTURE_DIR ?? '.gauntlet/boss-performance');
 const sampleMs = Number(process.env.BCFV_PERF_SAMPLE_MS ?? 6_000);
@@ -42,6 +42,12 @@ async function measure(scene) {
   await page.waitForFunction(expected => window.__BCFV_DEBUG__?.snapshot().boss?.kind === expected,
     scene === 'boss' ? 'boss' : 'miniboss');
   await page.waitForTimeout(700);
+  // The pre-fight boss exchange freezes combat until it is dismissed; the
+  // miniboss only triggers it once it has rolled into frame.
+  await page.waitForFunction(() => Boolean(window.__BCFV_DEBUG__.snapshot().dialogue), null, { timeout: 6000 }).catch(() => {});
+  for (let i = 0; i < 12 && await page.evaluate(() => Boolean(window.__BCFV_DEBUG__.snapshot().dialogue)); i++) {
+    await page.keyboard.press('Enter'); await page.waitForTimeout(120);
+  }
 
   const setup = await page.evaluate(() => {
     const game = window.venusGame;

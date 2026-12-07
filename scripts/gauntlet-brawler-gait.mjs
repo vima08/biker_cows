@@ -2,7 +2,7 @@ import { chromium } from 'playwright-core';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-const baseURL = process.env.BCFV_URL ?? 'http://127.0.0.1:4173';
+const baseURL = process.env.BCFV_URL ?? 'http://127.0.0.1:4173/biker_cows';
 const executablePath = process.env.BCFV_BROWSER ?? 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const outputDir = path.resolve(process.env.BCFV_CAPTURE_DIR ?? '.gauntlet/brawler-gait');
 await mkdir(outputDir, { recursive: true });

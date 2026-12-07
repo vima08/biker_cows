@@ -7,6 +7,7 @@
     "dev": "vite --configLoader runner",
     "build": "tsc -b && vite build --configLoader runner",
     "preview": "vite preview --configLoader runner",
+    "test:unit": "node scripts/unit-regressions.mjs",
     "test:smoke": "node scripts/gauntlet.mjs",
     "test:tablet": "npm run build && node scripts/gauntlet-tablet.mjs",
     "test:missions": "npm run build && node scripts/gauntlet-missions.mjs",
@@ -25,7 +26,8 @@
     "test:continue": "node scripts/gauntlet-continue.mjs",
     "test:campaign": "node scripts/gauntlet-three-act-campaign.mjs",
     "test:debug-scenes": "node scripts/gauntlet-debug-scenes.mjs",
-    "test:road-rash": "npm run build && node scripts/gauntlet-road-rash.mjs"
+    "test:road-rash": "npm run build && node scripts/gauntlet-road-rash.mjs",
+    "test:gamepad": "npm run build && node scripts/gauntlet-gamepad.mjs"
   },
   "devDependencies": {
     "playwright-core": "^1.62.1",

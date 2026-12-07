@@ -24,6 +24,14 @@ const clamp = (value: number, min: number, max: number) => Math.max(min, Math.mi
 const lerp = (from: number, to: number, amount: number) => from + (to - from) * amount;
 const distance = (ax: number, ay: number, bx: number, by: number) => Math.hypot(ax - bx, ay - by);
 const px = (value: number) => Math.round(value / 2) * 2;
+/** Horizontal offsets below this never turn an enemy around. */
+const ENEMY_TURN_DEAD_ZONE = 12;
+/** Minimum time between two turns of the same enemy, in seconds. */
+const ENEMY_TURN_HOLD = .3;
+/** Staging distance between an enemy's logical origin and its sprite root. */
+const enemyStagingOffset = (enemy: BrawlerEnemy) => enemy.kind === 'boss' ? 28 : 18;
+/** Eased sprite root offset: a turn glides over ~0.1 s instead of popping 36 px. */
+const enemyRootOffset = (enemy: BrawlerEnemy) => enemy.rootShift ?? -enemy.facing * enemyStagingOffset(enemy);
 
 function audio(name: string, volume = 1, pitch = 1): void {
   gameEvents.sound(name, volume, pitch);
@@ -333,6 +341,8 @@ export class BeatEmUpStage {
       enemy.phase += dt;
       enemy.knockX = lerp(enemy.knockX, 0, Math.min(1, dt * 10));
       enemy.x += enemy.knockX * dt;
+      const rootTarget = -enemy.facing * enemyStagingOffset(enemy);
+      enemy.rootShift = lerp(enemy.rootShift ?? rootTarget, rootTarget, Math.min(1, dt * 22));
     }
 
     const targets = new Map<number, BrawlerPlayer>();
@@ -367,14 +377,17 @@ export class BeatEmUpStage {
       // kept 56-58px apart: they walked forever but never entered anticipation.
       const reach = enemy.kind === 'boss' ? 92 : enemy.kind === 'bruiser' ? 64 : enemy.kind === 'shocker' ? 58 : 60;
       const isLead = enemy.kind === 'boss' || leadByPlayer.get(target.id)?.id === enemy.id;
-      const currentSide = enemy.x >= target.x ? 1 : -1;
+      this.updateEnemyFacing(enemy, target, dt);
+      // Near-zero dx (actors at different depths, a hero jumping over) must not
+      // swap the lead's approach side every frame; the facing already has
+      // hysteresis, so derive the side from it.
+      const currentSide = -enemy.facing as 1 | -1;
       const slotIndex = (enemy.id - 1) % slotDepth.length;
       const supportDistance = reach + (enemy.kind === 'bruiser' ? 66 : 54) + (slotIndex % 2) * 14;
       const desiredX = target.x + (isLead ? currentSide * Math.max(42, reach - 1) : slotSide[slotIndex] * supportDistance);
       const desiredY = clamp(target.y + (isLead ? 0 : slotDepth[slotIndex]), this.options.level.floorFar + 18, this.options.level.floorNear - 10);
       const dx = desiredX - enemy.x;
       const dy = desiredY - enemy.y;
-      enemy.facing = target.x >= enemy.x ? 1 : -1;
       if (enemy.attackTimer <= 0 && (Math.abs(dx) > (isLead ? .75 : 10) || Math.abs(dy) > (isLead ? 3 : 9))) {
         const movementStartX = enemy.x;
         const movementStartY = enemy.y;
@@ -387,7 +400,8 @@ export class BeatEmUpStage {
         const actualTravel = Math.hypot(enemy.x - movementStartX, enemy.y - movementStartY);
         enemy.moving = actualTravel > .001;
         if (enemy.moving) enemy.gaitDistance += actualTravel;
-      } else if (isLead && enemy.cooldown <= 0 && enemy.attackTimer <= 0 && Math.abs(enemy.x - target.x) <= reach && Math.abs(enemy.y - target.y) <= 27) {
+      } else if (isLead && enemy.cooldown <= 0 && enemy.attackTimer <= 0 && Math.abs(enemy.x - target.x) <= reach && Math.abs(enemy.y - target.y) <= 27
+        && (target.x - enemy.x) * enemy.facing > -ENEMY_TURN_DEAD_ZONE) {
         enemy.attackDuration = enemyAttackDuration(enemy.kind);
         enemy.attackTimer = enemy.attackDuration;
         enemy.attackSerial++;
@@ -405,6 +419,22 @@ export class BeatEmUpStage {
       enemy.y = clamp(enemy.y, this.options.level.floorFar + 12, this.options.level.floorNear - 4);
     }
     this.separateEnemySlots();
+  }
+
+  /**
+   * Turn toward the target with hysteresis. A committed attack keeps its
+   * direction (a hero can jump over a swing), tiny horizontal offsets are a
+   * dead zone, and a short hold after each turn stops per-frame flipping when
+   * separation or depth slots briefly put the enemy straight above the hero.
+   */
+  private updateEnemyFacing(enemy: BrawlerEnemy, target: BrawlerPlayer, dt: number): void {
+    enemy.turnHold = Math.max(0, (enemy.turnHold ?? 0) - dt);
+    const dx = target.x - enemy.x;
+    const toward: 1 | -1 = dx >= 0 ? 1 : -1;
+    if (toward === enemy.facing || enemy.attackTimer > 0) return;
+    if (Math.abs(dx) < ENEMY_TURN_DEAD_ZONE || enemy.turnHold > 0) return;
+    enemy.facing = toward;
+    enemy.turnHold = ENEMY_TURN_HOLD;
   }
 
   private separateEnemySlots(): void {
@@ -540,7 +570,8 @@ export class BeatEmUpStage {
       const radius = enemy.kind === 'boss' ? 112 : enemy.kind === 'bruiser' ? 68 : enemy.kind === 'shocker' ? 62 : 64;
       for (const player of this.players) {
         if (player.downed || player.invuln > 0 || enemy.lastHitSerial[player.id] === enemy.attackSerial) continue;
-        if (Math.abs(player.y - enemy.y) < 36 && Math.abs(player.x - enemy.x) < radius && player.z < 36) {
+        const inFront = (player.x - enemy.x) * enemy.facing > -20;
+        if (inFront && Math.abs(player.y - enemy.y) < 36 && Math.abs(player.x - enemy.x) < radius && player.z < 36) {
           enemy.lastHitSerial[player.id] = enemy.attackSerial;
           const damageAmount = enemy.kind === 'boss' ? 18 : enemy.kind === 'bruiser' ? 17 : 10;
           player.hp -= damageAmount;
@@ -806,7 +837,7 @@ export class BeatEmUpStage {
     // Forge's logical origin is its near-side collision core, while the atlas
     // is centered on a much wider cape-and-weapon silhouette. Stage the bitmap
     // away from its opponent so the hero meets the gauntlet, not the torso.
-    const rootOffsetX = -enemy.facing * (enemy.kind === 'boss' ? 28 : 18);
+    const rootOffsetX = enemyRootOffset(enemy);
     const screenX = px(enemy.x - this.cameraX + rootOffsetX);
     const screenY = px(enemy.y);
     // Gang rows have different transparent bottom gutters in the shared
@@ -975,7 +1006,7 @@ export class BeatEmUpStage {
     const enemyPose = resolveEnemyMotionPose(attacker);
     const playerScreenX = player.x - this.cameraX + (playerReaction?.offsetX ?? playerMotion.offsetX);
     const playerScreenY = player.y - player.z + (playerReaction?.offsetY ?? playerMotion.offsetY);
-    const enemyRootOffsetX = -attacker.facing * (attacker.kind === 'boss' ? 28 : 18);
+    const enemyRootOffsetX = enemyRootOffset(attacker);
     const enemyScreenX = attacker.x - this.cameraX + enemyRootOffsetX + enemyPose.offsetX;
     const enemyScreenY = attacker.y + enemyPose.offsetY;
     const playerHalfWidth = player.hero === 'bruna' ? 92 : player.hero === 'nova' ? 84 : 87;
@@ -1026,7 +1057,7 @@ export class BeatEmUpStage {
       }),
       enemies: this.enemies.filter(enemy => !enemy.dead).map(enemy => {
         const pose = resolveEnemyMotionPose(enemy);
-        const rootOffsetX = -enemy.facing * (enemy.kind === 'boss' ? 28 : 18);
+        const rootOffsetX = enemyRootOffset(enemy);
         return { id: enemy.id, kind: enemy.kind, x: Number(enemy.x.toFixed(2)), y: Number(enemy.y.toFixed(2)), renderX: Number((enemy.x + rootOffsetX + pose.offsetX).toFixed(2)), hp: Number(enemy.hp.toFixed(2)), maxHp: enemy.maxHp, facing: enemy.facing, moving: enemy.moving, frame: pose.frame, walkPhase: pose.walkPhase, walkPhaseProgress: Number(pose.walkPhaseProgress.toFixed(3)), gaitDistance: Number(enemy.gaitDistance.toFixed(2)), attackPhase: pose.attackPhase, attackTimer: Number(enemy.attackTimer.toFixed(3)), reactionPhase: pose.reactionPhase, reactionTimer: Number(enemy.reactionTimer.toFixed(3)), flash: Number(enemy.flash.toFixed(3)), phaseShifted: enemy.phaseShifted, pose: { offsetX: Number(pose.offsetX.toFixed(3)), offsetY: pose.offsetY, rotation: Number(pose.rotation.toFixed(4)), scaleX: pose.scaleX, scaleY: pose.scaleY } };
       }),
       boss: boss ? (() => { const pose = resolveEnemyMotionPose(boss); return { hp: boss.hp, maxHp: boss.maxHp, frame: pose.frame, attackPhase: pose.attackPhase, reactionPhase: pose.reactionPhase, phaseShifted: boss.phaseShifted }; })() : null,

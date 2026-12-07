@@ -28,7 +28,18 @@ export interface IntroPanel {
   caption: string;
   duration: number;
   pan: number;
+  /**
+   * Optional camera move over the source image. Rects are normalised source
+   * coordinates; the height follows the 16:9 viewport. Without it the panel
+   * uses the default slow push-in with horizontal `pan`.
+   */
+  camera?: { from: CameraRect; to: CameraRect; /** Seconds to reach `to`; defaults to the whole panel. */ moveTime?: number };
+  /** Start without fade-in and let the previous panel cut straight into this one. */
+  hardCut?: boolean;
 }
+
+/** Normalised source rectangle: left, top and width (0..1). */
+export interface CameraRect { x: number; y: number; w: number }
 
 export interface HeroSourceMap {
   readonly authored: readonly SourcePoint[];

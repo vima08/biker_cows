@@ -2,7 +2,7 @@ import { chromium } from 'playwright-core';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-const baseURL = process.env.BCFV_URL ?? 'http://127.0.0.1:4173';
+const baseURL = (process.env.BCFV_URL ?? 'http://127.0.0.1:4173/biker_cows').replace(/\/$/, '');
 const executablePath = process.env.BCFV_BROWSER ??
   'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const outputDir = path.resolve(process.env.BCFV_CAPTURE_DIR ?? '.gauntlet/latest');
@@ -68,7 +68,7 @@ const assertState = async expected => {
 
 const checkpoints = {};
 try {
-  await page.goto(baseURL, { waitUntil: 'networkidle' });
+  await page.goto(`${baseURL}/`, { waitUntil: 'networkidle' });
   await page.waitForFunction(() => Boolean(window.__BCFV_DEBUG__));
   await page.waitForFunction(() => window.__BCFV_DEBUG__.snapshot().state === 'title');
   checkpoints.menu = await assertState('title');
@@ -1629,6 +1629,8 @@ try {
   requireCoop(coopBossStart.state === 'playing' && coopBossStart.coopEnabled === true &&
       coopBossStart.players?.length === 2 && coopBossStart.boss?.kind === 'boss',
     'co-op boss scene did not contain two riders and the final boss', coopBossStart);
+  // The Sulfur Tyrant's pre-fight exchange owns input until it is dismissed.
+  for (let i = 0; i < 12 && (await state()).dialogue; i++) { await page.keyboard.press('Enter'); await page.waitForTimeout(120); }
   await page.keyboard.down('KeyZ');
   await page.keyboard.down('Numpad1');
   // Capture while the boss silhouette is still intact.  Waiting until the

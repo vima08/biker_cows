@@ -1,5 +1,7 @@
 # Asset generation provenance — Wave 17
 
+> **Канон Bruna (D-11, 5 декабря 2026): киберрука — анатомически ПРАВАЯ.** Промпты ниже — исторический журнал и называют её `anatomical LEFT`, но одновременно требуют «facing right, cyberarm is camera-near». Персонаж, смотрящий вправо, показывает камере свою правую руку, поэтому все production-ассеты фактически рисуют правую киберруку (проверено: ride, brawler, walk, reaction, Road Rash, портреты, интро, аутро, key art). В новых промптах пишите: *anatomical RIGHT arm is the segmented silver cybernetic arm; facing screen-right it is camera-near, facing screen-left it stays on the far side; never mirror Bruna.*
+
 Все перечисленные растровые ассеты созданы встроенным `imagegen`; внешний CLI не использовался. Chroma-листы обработаны локальным `scripts/process_sprite_sheets.ps1` в ячейки 256×192 с nearest-neighbour и удалением magenta matte. Raw masters сохранены в `.gauntlet/iteration-17/raw/`.
 
 ## Cassia — base 4×2
@@ -202,6 +204,8 @@ Continuation plate:
 ## Venus beach opening comic
 
 Generated as four separate 16:9 `illustration-story` assets with the built-in `imagegen` tool. Production files are in `public/assets/intro/`.
+
+**December 2026:** the original panel 01 (yellow/red bikinis) contradicted panel 02 (sports tops) and was removed (DEFECTS D-02). Panels 01 and 02 now both render `venus-beach-02-blast.jpg` with a runtime camera crop. To restore a dedicated panel 01 (D-09), regenerate it with panel 02 attached as the authoritative outfit/location reference: same beach, same sports tops and shorts, Cassia lying back in sunglasses, Bruna mid-curl, Nova surfing, calm horizon with no explosion. The request used is kept in `.gauntlet/intro-v2/prompt.txt` if that folder still exists; the summary above is sufficient to rebuild it.
 
 Shared prompt contract:
 

@@ -33,6 +33,17 @@ const BOSS_ATLAS_HEIGHT = 134;
 const PLAYER_ATLAS_WIDTH = 112;
 const PLAYER_ATLAS_HEIGHT = 140;
 
+/**
+ * The heroine atlas only has right-side swings, so a left-side attack mirrors
+ * the rear-view sprite. Mirroring also moves Bruna's cyberarm (canonically her
+ * right arm) to the left, so only the wind-up and strike cels (1-4), which
+ * carry the attack direction, are mirrored; neutral cels 0 and 5 never are.
+ * D-12 tracks authored left-side cels that would remove the mirror entirely.
+ */
+export function heroineAtlasFlip(atlasFrame: number, actionFacing: boolean, attackSide: number): boolean {
+  return actionFacing && attackSide < 0 && atlasFrame >= 1 && atlasFrame <= 4;
+}
+
 type EntityKind = RoadRashEntitySnapshot['kind'];
 
 interface RoadEntity {
@@ -52,6 +63,8 @@ interface RoadEntity {
   attackSide?: -1 | 1;
   attackTargetId?: 1 | 2;
   obstacleCooldown?: number;
+  /** Bitmask of player ids that already skidded on this oil slick. */
+  skiddedBy?: number;
   wobble: number;
   color: string;
 }
@@ -301,9 +314,7 @@ export class RoadRashStage {
     this.maybeSpawnBoss();
     // Apply the logical gate before AI simulation, so both actors use the same
     // coordinate origin during the arena frame.
-    if (this.bossSpawned && !this.bossDefeatResolved) {
-      this.distance = Math.min(this.distance, this.courseLength * .9);
-    }
+    this.applyArenaGate();
     const previousPositions = new Map(this.entities.map(entity => [entity.id, { distance: entity.distance, lane: entity.lane }]));
     this.updateEntities(dt);
     this.resolveEnemyObstacleContacts(previousPositions);
@@ -316,17 +327,31 @@ export class RoadRashStage {
     if (this.riders.every(rider => rider.hp <= 0)) this.changeStatus('defeat');
     // The last stretch is a boss arena. Race progress waits below the finish,
     // while visualDistance keeps the asphalt and roadside parallax moving.
-    if (this.bossSpawned && !this.bossDefeatResolved) {
-      this.distance = Math.min(this.distance, this.courseLength * .9);
-    }
+    this.applyArenaGate();
     if (this.distance >= this.courseLength) {
       if (this.bossDefeatResolved) {
         this.finishCrossed = true;
         this.changeStatus('victory');
       } else {
-        this.distance = this.courseLength * .9;
+        this.applyArenaGate(true);
       }
     }
+  }
+
+  /**
+   * Holds logical race progress at 90% of the course while Road King is alive.
+   * The world keeps scrolling: everything except the boss is shifted back by
+   * the distance the player would have covered. Without this shift, static
+   * hazards (oil, speed 0) kept a constant gap to the player and appeared to
+   * travel with the bike for the whole boss fight.
+   */
+  private applyArenaGate(force = false): void {
+    if (!force && !(this.bossSpawned && !this.bossDefeatResolved)) return;
+    const cap = this.courseLength * .9;
+    const overflow = this.distance - cap;
+    if (overflow <= 0) return;
+    this.distance = cap;
+    for (const entity of this.entities) if (entity.kind !== 'boss') entity.distance -= overflow;
   }
 
   private beginAttack(): void {
@@ -414,9 +439,11 @@ export class RoadRashStage {
         // old loose chase could carry him outside the contact test between the
         // telegraph and active frame, making a visually correct swing harmless.
         const desiredGap = isBoss && entity.attackTimer > .12 ? 28 : isBoss ? 38 : 46;
-        const correction = clamp((desiredGap - relative) * .16, -30, 28);
+        const correction = clamp((desiredGap - relative) * (isBoss ? .3 : .16), isBoss ? -44 : -30, 28);
+        // The boss floor must sit below the 126 cruise speed: at 128 a Road
+        // King that spawned ahead could never drop back to an idle player.
         const chaseSpeed = isBoss
-          ? clamp(this.rider.speed + correction, 128, 216)
+          ? clamp(this.rider.speed + correction, 70, 216)
           : clamp(this.rider.speed + correction, 105, 198);
         const chaseResponse = isBoss && entity.attackTimer > .12 ? 4.8 : 1.5;
         entity.speed = lerp(entity.speed, chaseSpeed, Math.min(1, dt * chaseResponse));
@@ -547,13 +574,18 @@ export class RoadRashStage {
       }
 
       const bounds = obstacleBounds(entity.kind);
-      if (bounds && Math.abs(dz) < bounds.depth && lateral < bounds.width) {
-        entity.active = false;
+      const riderMask = 1 << this.rider.id;
+      if (bounds && Math.abs(dz) < bounds.depth && lateral < bounds.width && !((entity.skiddedBy ?? 0) & riderMask)) {
         if (entity.kind === 'oil') {
+          // The slick stays on the asphalt and scrolls away under the bike;
+          // each rider can skid on it once.
+          entity.skiddedBy = (entity.skiddedBy ?? 0) | riderMask;
           this.rider.lane = clamp(this.rider.lane + (this.random() > .5 ? .62 : -.62), -1.1, 1.1);
           this.rider.speed *= .72;
           this.damagePlayer(6, 0);
+          this.emitSound('road_skid', .7, .9);
         } else {
+          entity.active = false;
           this.rider.speed *= entity.kind === 'truck' ? .36 : .52;
           this.damagePlayer(entity.kind === 'truck' ? 24 : 16, entity.lane < this.rider.lane ? 1 : -1);
         }
@@ -861,9 +893,17 @@ export class RoadRashStage {
       }
     }
 
-    const visible: Array<{ entity?: RoadEntity; rider?: RoadPlayer; finish?: boolean; dz: number }> = this.entities
+    const onScreen = this.entities
       .map(entity => ({ entity, dz: entity.distance - this.distance }))
       .filter(item => item.entity.active && item.dz > -35 && item.dz < 620);
+    // Oil is a decal on the asphalt: draw it beneath every vehicle and rider,
+    // otherwise a slick the bike is crossing would paint over the wheels.
+    for (const { entity, dz } of onScreen.filter(item => item.entity.kind === 'oil').sort((a, b) => b.dz - a.dz)) {
+      const pos = this.project(dz, entity.lane);
+      if (pos.scale >= .015) this.drawOil(ctx, pos.x, pos.y, pos.scale);
+    }
+    const visible: Array<{ entity?: RoadEntity; rider?: RoadPlayer; finish?: boolean; dz: number }> =
+      onScreen.filter(item => item.entity.kind !== 'oil');
     for (const rider of this.riders) if (rider.hp > 0) visible.push({ rider, dz: 0 });
     if (this.bossDefeatResolved && this.courseLength - this.distance < 620 && this.courseLength >= this.distance - 30) {
       visible.push({ finish: true, dz: this.courseLength - this.distance });
@@ -876,8 +916,7 @@ export class RoadRashStage {
       const entity = item.entity!;
       const pos = this.project(item.dz, entity.lane);
       if (pos.scale < .015) continue;
-      if (entity.kind === 'oil') this.drawOil(ctx, pos.x, pos.y, pos.scale);
-      else if (entity.kind === 'car' || entity.kind === 'truck') this.drawVehicle(ctx, entity, pos.x, pos.y, pos.scale);
+      if (entity.kind === 'car' || entity.kind === 'truck') this.drawVehicle(ctx, entity, pos.x, pos.y, pos.scale);
       else this.drawRival(ctx, entity, pos.x, pos.y, pos.scale);
     }
     this.rider = lead;
@@ -1207,7 +1246,7 @@ export class RoadRashStage {
     ctx.save();ctx.translate(px(x+recoilShift),ROAD_BOTTOM);ctx.rotate(this.rider.lean*.075);
     if (this.rider.hitFlash > 0) ctx.filter = 'brightness(2.8) saturate(0)';
     const actionFacing = this.rider.attackTimer > 0 || this.rider.playerRecoil > 0;
-    const flip = actionFacing && this.rider.attackSide < 0;
+    const flip = heroineAtlasFlip(atlasFrame, actionFacing, this.rider.attackSide);
     const atlasDrawn=this.drawHeroineAtlasFrame(ctx,atlasFrame,0,0,PLAYER_ATLAS_WIDTH,PLAYER_ATLAS_HEIGHT,flip);
     if (atlasDrawn) this.drawRollingWheel(ctx, PLAYER_ATLAS_WIDTH, PLAYER_ATLAS_HEIGHT, this.rider.wheelDistance, flip);
     ctx.restore();

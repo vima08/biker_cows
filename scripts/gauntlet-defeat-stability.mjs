@@ -1,6 +1,6 @@
 import { chromium } from 'playwright-core';
 
-const baseURL = process.env.BCFV_URL ?? 'http://127.0.0.1:4173';
+const baseURL = process.env.BCFV_URL ?? 'http://127.0.0.1:4173/biker_cows';
 const executablePath = process.env.BCFV_BROWSER ?? 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const browser = await chromium.launch({
   executablePath,

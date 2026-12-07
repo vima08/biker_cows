@@ -56,6 +56,7 @@ import type {
   HeroBodySheet,
   HeroId,
   HeroSpec,
+  IntroPanel,
   RiderEnemy as Enemy,
   RiderEnemyKind as EnemyKind,
   RiderFloater as Floater,
@@ -2302,18 +2303,36 @@ export class VenusGame {
 
   private drawWarningEdges(){const c=this.ctx,a=.16+.1*Math.sin(this.time*7);c.fillStyle=`rgba(255,35,88,${a})`;c.fillRect(0,0,8,H);c.fillRect(W-8,0,8,H);}
 
+  /**
+   * Draws a full-screen comic plate. Panels with a `camera` move a normalised
+   * crop rectangle across the source (close-ups, pull-back reveals); others use
+   * the default slow push-in plus horizontal pan.
+   */
+  private drawCinematicPlate(image:HTMLImageElement,panel:IntroPanel,clock:number,zoom:number,ease:number){
+    const c=this.ctx,iw=image.naturalWidth,ih=image.naturalHeight;
+    c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';
+    if(panel.camera){
+      const {from,to,moveTime=panel.duration}=panel.camera;
+      const t=clamp(clock/moveTime,0,1),k=panel.hardCut?1-Math.pow(1-t,3):t*t*(3-2*t);
+      const w=lerp(from.w,to.w,k)*iw,h=Math.min(ih,w*H/W);
+      const x=clamp(lerp(from.x,to.x,k)*iw,0,iw-w),y=clamp(lerp(from.y,to.y,k)*ih,0,ih-h);
+      c.drawImage(image,x,y,w,h,0,0,W,H);
+      return;
+    }
+    const scale=Math.max(W/iw,H/ih)*zoom,dw=iw*scale,dh=ih*scale;
+    c.drawImage(image,(W-dw)/2+(ease-.5)*panel.pan,(H-dh)/2,dw,dh);
+  }
+
   private drawIntro(){
     const c=this.ctx,panel=INTRO_PANELS[this.introPanel],image=this.introArt[this.introPanel];
     const phase=clamp(this.introClock/panel.duration,0,1),ease=phase*phase*(3-2*phase);
-    const fade=clamp(Math.min(this.introClock/.36,(panel.duration-this.introClock)/.34),0,1);
+    const next=INTRO_PANELS[this.introPanel+1];
+    const fade=clamp(Math.min(panel.hardCut?1:this.introClock/.36,next?.hardCut?1:(panel.duration-this.introClock)/.34),0,1);
     c.fillStyle='#03020a';c.fillRect(0,0,W,H);c.save();c.globalAlpha=fade;
     const blastShake=this.introPanel===1&&this.introClock<.55?(1-this.introClock/.55)*7:0;
     if(blastShake)c.translate(Math.sin(this.introClock*91)*blastShake,Math.cos(this.introClock*73)*blastShake*.45);
     if(image?.complete&&image.naturalWidth>0){
-      c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';
-      const zoom=1.018+.035*ease,scale=Math.max(W/image.naturalWidth,H/image.naturalHeight)*zoom;
-      const dw=image.naturalWidth*scale,dh=image.naturalHeight*scale;
-      c.drawImage(image,(W-dw)/2+(ease-.5)*panel.pan,(H-dh)/2,dw,dh);
+      this.drawCinematicPlate(image,panel,this.introClock,1.018+.035*ease,ease);
     }else{
       const loading=c.createLinearGradient(0,0,W,H);loading.addColorStop(0,'#63283b');loading.addColorStop(.5,'#e18b54');loading.addColorStop(1,'#163b52');c.fillStyle=loading;c.fillRect(0,0,W,H);
       this.text('TRANSMISSION UNAVAILABLE',480,266,21,'#fff4c2','center',true);
@@ -2339,10 +2358,7 @@ export class VenusGame {
     const fade=clamp(Math.min(this.outroClock/.48,(panel.duration-this.outroClock)/.5),0,1);
     c.fillStyle='#02030b';c.fillRect(0,0,W,H);c.save();c.globalAlpha=fade;
     if(image?.complete&&image.naturalWidth>0){
-      c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';
-      const zoom=1.008+.026*ease,scale=Math.max(W/image.naturalWidth,H/image.naturalHeight)*zoom;
-      const dw=image.naturalWidth*scale,dh=image.naturalHeight*scale;
-      c.drawImage(image,(W-dw)/2+(ease-.5)*panel.pan,(H-dh)/2,dw,dh);
+      this.drawCinematicPlate(image,panel,this.outroClock,1.008+.026*ease,ease);
     }else{
       const loading=c.createLinearGradient(0,0,W,H);loading.addColorStop(0,'#28142f');loading.addColorStop(.5,'#b56a48');loading.addColorStop(1,'#102a45');c.fillStyle=loading;c.fillRect(0,0,W,H);
       this.text('TRANSMISSION UNAVAILABLE',480,266,21,'#fff4c2','center',true);

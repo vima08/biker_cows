@@ -8,7 +8,6 @@ Add-Type -AssemblyName System.Drawing
 $assetDirectory = Join-Path $PSScriptRoot '../public/assets'
 $sources = @(
   'venus-title-key-art.png',
-  'intro/venus-beach-01-rest.png',
   'intro/venus-beach-02-blast.png',
   'intro/venus-beach-03-jackets.png',
   'intro/venus-beach-04-ride.png',

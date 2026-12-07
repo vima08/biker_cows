@@ -24,3 +24,7 @@
 @media (max-width: 760px) {
   .mission-body { grid-template-columns: minmax(0, 1fr); gap: 8px; }
 }
+.mission-radio-line { margin: 4px 0; }
+.mission-radio-who { color: #ffcf47; font-weight: 700; }
+.mission-pad-hint { margin: 6px 0 0; font-size: 12px; letter-spacing: .02em; color: #8f84a0; }
+.mission-journal button:focus-visible, .mission-journal .mission-actions button:focus { outline: 2px solid #65dfd4; outline-offset: 2px; }

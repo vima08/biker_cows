@@ -57,7 +57,13 @@ export class MissionJournal {
     const heading = node('h1', '', title); heading.id = 'mission-heading';
     this.card.append(node('div', 'extras-kicker', subtitle), heading);
   }
-  private focus() { (this.card.querySelector<HTMLButtonElement>('.mission-actions button') ?? this.card.querySelector<HTMLButtonElement>('button'))?.focus({ preventScroll: true }); this.card.scrollTop = 0; }
+  private focus() {
+    const heroSwitch = this.kind === 'briefing' && this.selection.available() ? ' · ◀▶ героиня' : '';
+    const hint = this.kind === 'dossier' ? 'Геймпад: ▲▼ листать · Ⓐ / Ⓑ — назад' : `Геймпад: Ⓐ выбрать · ▲▼ кнопки · Start — дальше · Ⓑ — назад${heroSwitch}`;
+    this.card.append(node('p', 'mission-pad-hint', hint));
+    this.focusFirst();
+  }
+  private focusFirst() { (this.card.querySelector<HTMLButtonElement>('.mission-actions button') ?? this.card.querySelector<HTMLButtonElement>('button'))?.focus({ preventScroll: true }); this.card.scrollTop = 0; }
   private close() {
     this.map?.destroy(); this.map = undefined; this.root.hidden = true; this.canvas.removeAttribute('aria-hidden');
     this.resetControls(); (this.previousFocus?.isConnected ? this.previousFocus : this.canvas)?.focus();
@@ -67,8 +73,14 @@ export class MissionJournal {
     const mission = MISSIONS[this.segment];
     this.show('briefing', mission.title, `Брифинг ${this.segment + 1} / 4 · ${mission.subtitle}`);
     const body = node('div', 'mission-body'), text = node('div', 'mission-text');
+    const radio = node('blockquote', 'mission-radio');
+    for (const { who, line } of mission.radio) {
+      const row = node('p', 'mission-radio-line');
+      row.append(node('span', 'mission-radio-who', `${who}: `), `«${line}»`);
+      radio.append(row);
+    }
     text.append(node('p', 'mission-objective', mission.objective), node('p', 'mission-copy', mission.briefing),
-      node('blockquote', 'mission-radio', mission.radio), node('p', 'mission-hint', mission.hint));
+      radio, node('p', 'mission-hint', mission.hint));
     this.map = new WorldMapView(missionLocation(this.segment, this.progress)); body.append(text, this.map.root); this.card.append(body);
     if (this.selection.available()) {
       const roster = node('div', 'mission-roster');
@@ -130,8 +142,27 @@ export class MissionJournal {
       actions.append(this.button(`Досье: ${ARCHIVE[1].entries[index].title.split(' — ')[0]}`, () => this.dossier(1, index, () => this.openMap())));
     this.card.append(actions); this.focus();
   }
+  /** Buttons a gamepad can cycle through: the view's main actions, or the dossier's Back. */
+  private padTargets(): HTMLButtonElement[] {
+    const actions = [...this.card.querySelectorAll<HTMLButtonElement>('.mission-actions button')];
+    return actions.length ? actions : [...this.card.querySelectorAll<HTMLButtonElement>(':scope > button')];
+  }
+
+  /** The action a gamepad confirm should trigger. DOM focus is only a hint. */
+  private padCurrent(): HTMLButtonElement | undefined {
+    const targets = this.padTargets(), active = document.activeElement;
+    return targets.find(target => target === active) ?? targets[0];
+  }
+
+  /**
+   * Gamepad handling must not depend on DOM focus: a stray mouse click, a
+   * loading map image or a pad sitting in slot 2 previously left the briefing
+   * deaf to A/Start. Both pads are accepted; A activates the highlighted
+   * button (primary by default), Start always takes the primary action.
+   */
   update(input: InputController, dt: number) {
-    if (this.map?.expanded && input.tap('Escape','P1PadJump')) { this.map.setFullscreen(false); return; }
+    const pad = (button: string) => input.tap(`P1Pad${button}`, `P2Pad${button}`);
+    if (this.map?.expanded && (input.tap('Escape') || pad('Jump'))) { this.map.setFullscreen(false); return; }
     this.map?.update(input, dt);
     if (performance.now() < this.readyAt) return;
     if (this.kind === 'briefing' && this.selection.available()) {
@@ -144,21 +175,32 @@ export class MissionJournal {
         }
       }
     }
-    if (input.tap('Escape','KeyM','P1PadJump')) {
+    if (input.tap('Escape','KeyM') || pad('Jump')) {
       if (this.kind === 'dossier') this.dossierBack?.();
       else if (this.kind === 'victory') this.continue();
       else this.close();
       return;
     }
-    if (input.tap('P1PadFire') && document.activeElement instanceof HTMLButtonElement && this.root.contains(document.activeElement)) {
-      document.activeElement.click(); return;
+    if (this.kind !== 'dossier' && !this.map?.focused) {
+      const step = pad('Down') ? 1 : pad('Up') ? -1 : 0;
+      const targets = this.padTargets();
+      if (step && targets.length) {
+        const index = Math.max(0, targets.indexOf(this.padCurrent()!));
+        targets[(index + step + targets.length) % targets.length].focus({ preventScroll: true });
+      }
     }
-    if (input.tap('P1PadStart') || input.tap('Enter') && !(document.activeElement instanceof HTMLButtonElement)) {
+    if (pad('Fire')) { this.padCurrent()?.click(); return; }
+    if (pad('Start')) {
+      if (this.kind === 'dossier') this.dossierBack?.();
+      else this.padTargets()[0]?.click();
+      return;
+    }
+    if (input.tap('Enter') && !(document.activeElement instanceof HTMLButtonElement)) {
       if (this.kind === 'victory') this.continue(); else if (this.kind !== 'dossier') this.close();
     }
     if (this.kind === 'dossier') {
       const reader = this.card.querySelector('.mission-dossier');
-      if (reader) reader.scrollTop += ((input.down('PageDown','ArrowDown','P1PadDown') ? 1 : 0) - (input.down('PageUp','ArrowUp','P1PadUp') ? 1 : 0)) * dt * 380;
+      if (reader) reader.scrollTop += ((input.down('PageDown','ArrowDown','P1PadDown','P2PadDown') ? 1 : 0) - (input.down('PageUp','ArrowUp','P1PadUp','P2PadUp') ? 1 : 0)) * dt * 380;
     }
   }
 }

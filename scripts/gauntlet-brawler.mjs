@@ -2,7 +2,7 @@ import { chromium } from 'playwright-core';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-const baseURL = process.env.BCFV_URL ?? 'http://127.0.0.1:4173';
+const baseURL = (process.env.BCFV_URL ?? 'http://127.0.0.1:4173/biker_cows').replace(/\/$/, '');
 const executablePath = process.env.BCFV_BROWSER ?? 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const outputDir = path.resolve(process.env.BCFV_CAPTURE_DIR ?? '.gauntlet/iteration-19/canonical');
 await mkdir(outputDir, { recursive: true });
@@ -126,6 +126,8 @@ try {
   await waitAssets();
   await page.waitForFunction(() => window.__BCFV_DEBUG__.snapshot().brawler?.players.length === 2);
   await page.waitForTimeout(800);
+  // The Overseer's pre-fight exchange owns input until it is dismissed.
+  while ((await state()).dialogue) { await page.keyboard.press('Enter'); await page.waitForTimeout(120); }
   const coopBefore = (await state()).brawler.players.map(player => player.hp);
   await page.keyboard.press('Numpad1');
   await page.waitForTimeout(80);

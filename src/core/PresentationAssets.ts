@@ -64,13 +64,21 @@ export interface PresentationLoadingStatus {
 }
 
 export class PresentationAssets {
+  /** Panels may reuse one painting (camera moves); each file downloads once. */
+  private readonly plates = new Map<string, PresentationImage>();
+  private plate(path: string, label: string): PresentationImage {
+    let plate = this.plates.get(path);
+    if (!plate) this.plates.set(path, plate = new PresentationImage(path, label));
+    return plate;
+  }
   readonly title = new PresentationImage(assetUrl('assets/venus-title-key-art.jpg'), 'Cover');
-  readonly intro = INTRO_PANELS.map((panel, index) => new PresentationImage(panel.src, `Intro ${index + 1}`));
-  readonly outro = OUTRO_PANELS.map((panel, index) => new PresentationImage(panel.src, `Finale ${index + 1}`));
+  /** Indexed by panel; entries are shared when panels use the same file. */
+  readonly intro = INTRO_PANELS.map((panel, index) => this.plate(panel.src, `Intro ${index + 1}`));
+  readonly outro = OUTRO_PANELS.map((panel, index) => this.plate(panel.src, `Finale ${index + 1}`));
   private readonly bypassed = new Set<PresentationScene>();
 
   private images(scene: PresentationScene): PresentationImage[] {
-    return scene === 'title' ? [this.title] : scene === 'intro' ? this.intro : scene === 'outro' ? this.outro : [];
+    return scene === 'title' ? [this.title] : scene === 'intro' ? [...new Set(this.intro)] : scene === 'outro' ? [...new Set(this.outro)] : [];
   }
 
   prepare(scene: string, retry = false): void {
