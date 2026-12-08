@@ -1,3 +1,4 @@
+import { ENEMY_RIM, RIM_OFFSETS } from './enemyRim';
 import { gameEvents } from '../core/GameEvents';
 import { ImageAsset } from '../core/ImageAsset';
 import { brawlerDebugControls } from '../debug/brawlerScenes';
@@ -72,6 +73,7 @@ export class BeatEmUpStage {
   private readonly heroWalkSheets: Record<BrawlerHeroId, ImageAsset>;
   private readonly heroReactionSheets: Record<BrawlerHeroId, ImageAsset>;
   private readonly enemySheet: ImageAsset;
+  private readonly silhouettes = new Map<string, HTMLCanvasElement>();
   private readonly bossSheet: ImageAsset;
   private readonly backdrop: ImageAsset;
   private readonly floor: ImageAsset;
@@ -862,11 +864,26 @@ export class BeatEmUpStage {
     const mappedFrame = motionPose.frame;
     const width = enemy.kind === 'boss' ? 268 : enemy.kind === 'bruiser' ? 174 : enemy.kind === 'shocker' ? 142 : 138;
     const height = enemy.kind === 'boss' ? 202 : enemy.kind === 'bruiser' ? 142 : enemy.kind === 'shocker' ? 118 : 114;
+    // C03/C04: a two-pixel rim in the faction colour separates dark armour
+    // from the dark street and from an overlapping heroine.
+    const rim = ENEMY_RIM[enemy.kind];
+    const silhouette = this.silhouette(asset, rim.colour);
+    if (silhouette && !enemy.dead) {
+      ctx.globalAlpha = motionPose.alpha * rim.alpha;
+      for (const [ox, oy] of RIM_OFFSETS) this.drawSheetFrame(asset, mappedFrame, ox, 10 + oy, width, height, .5, 1, silhouette);
+      ctx.globalAlpha = motionPose.alpha;
+    }
     if (!this.drawSheetFrame(asset, mappedFrame, 0, 10, width, height, .5, 1)) {
       ctx.save();
       if (enemy.kind !== 'boss' && enemy.facing < 0) ctx.scale(-1, 1);
       this.drawEnemyFallback(enemy);
       ctx.restore();
+    }
+    else if (rim.lift > 0 && !enemy.dead) {
+      // Lift the darkest armour ramps without repainting the atlas.
+      ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = motionPose.alpha * rim.lift;
+      this.drawSheetFrame(asset, mappedFrame, 0, 10, width, height, .5, 1);
+      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = motionPose.alpha;
     }
     if (hit && !enemy.dead) {
       ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = .42;
@@ -889,7 +906,22 @@ export class BeatEmUpStage {
     if (enemy.attackTimer > 0) { ctx.fillStyle = '#ffb840'; ctx.fillRect(24, -48, boss ? 56 : 38, boss ? 18 : 12); }
   }
 
-  private drawSheetFrame(asset: ImageAsset, frame: number, x: number, y: number, width: number, height: number, anchorX: number, anchorY: number): boolean {
+  /** Flat-colour copy of a whole sheet, used to stamp sprite rims. Cached. */
+  private silhouette(asset: ImageAsset, colour: string): HTMLCanvasElement | null {
+    if (!isArtEnabled() || asset.state !== 'ready' || !asset.image || typeof document === 'undefined') return null;
+    const key = `${asset.image.src}|${colour}`;
+    const cached = this.silhouettes.get(key);
+    if (cached) return cached;
+    const canvas = document.createElement('canvas');
+    canvas.width = asset.image.naturalWidth; canvas.height = asset.image.naturalHeight;
+    const sheet = canvas.getContext('2d')!;
+    sheet.drawImage(asset.image, 0, 0);
+    sheet.globalCompositeOperation = 'source-in'; sheet.fillStyle = colour; sheet.fillRect(0, 0, canvas.width, canvas.height);
+    this.silhouettes.set(key, canvas);
+    return canvas;
+  }
+
+  private drawSheetFrame(asset: ImageAsset, frame: number, x: number, y: number, width: number, height: number, anchorX: number, anchorY: number, source?: CanvasImageSource): boolean {
     if (!isArtEnabled()) return false;
     if (asset.state !== 'ready' || !asset.image) return false;
     const image = asset.image;
@@ -899,7 +931,7 @@ export class BeatEmUpStage {
     const sx = (wrapped % asset.columns) * frameWidth;
     const sy = Math.floor(wrapped / asset.columns) * frameHeight;
     this.ctx.imageSmoothingEnabled = false;
-    this.ctx.drawImage(image, sx, sy, frameWidth, frameHeight, x - width * anchorX, y - height * anchorY, width, height);
+    this.ctx.drawImage(source ?? image, sx, sy, frameWidth, frameHeight, x - width * anchorX, y - height * anchorY, width, height);
     return true;
   }
 

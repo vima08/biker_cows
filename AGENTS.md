@@ -56,10 +56,12 @@ export BCFV_URL=http://127.0.0.1:4173/biker_cows
 ## Карта кода
 
 - `src/game.ts` — `VenusGame`: режимы, переходы кампании, shoot ’em up, отрисовка меню/интро/HUD. Крупный файл; новую логику выносите в модули.
-- `src/roadRash/RoadRashStage.ts` — Sulfur Run. Мир в координатах `distance`/`lane`; во время боя с Road King логическая дистанция зажата `applyArenaGate()`, визуальная (`visualDistance`) продолжает расти.
+- `src/roadRash/RoadRashStage.ts` — Sulfur Run. Мир в координатах `distance`/`lane`; во время боя с Road King логическая дистанция зажата `applyArenaGate()`, визуальная (`visualDistance`) продолжает расти. Осевая разметка стёрта с панорамы (`roadPlate()`) и рисуется кодом.
 - `src/brawler/BeatEmUpStage.ts` + `enemyMotion.ts`/`motion.ts` — Furnace District; позы врагов — чистые функции от состояния.
 - `src/extras/` — EXTRAS, журнал миссий (`MissionJournal`), тексты брифингов (`missionContent.ts`, там же правила письма).
 - `src/core/` — ввод (`InputController`: клавиатура, 2 геймпада как `P1Pad*`/`P2Pad*`), аудио-события, загрузка презентационных картинок, continue, реплики боссов.
+- `src/core/pixelFx.ts` — пиксельные примитивы эффектов (диск, кольцо, болт с шагом 4 px). Новые снаряды и взрывы рисуйте ими, а не `fillRect`/`strokeRect` произвольного размера.
+- `src/rider/actThreeAtmosphere.ts` — гроза акта 3 (чистые функции времени); `src/brawler/enemyRim.ts` — ободки врагов.
 - `src/levels/` — данные кампании; `src/rider/` — данные байк-режима, панели интро/аутро.
 - Debug: `window.__BCFV_DEBUG__` (снимок состояния, переходы сцен, ввод), `?scene=…`, `?art=vector`, `&story=1`.
 
@@ -71,4 +73,4 @@ export BCFV_URL=http://127.0.0.1:4173/biker_cows
 - **Реплики боссов** замораживают бой до пропуска (Enter / A); тесты боссов должны их закрывать.
 - **Imagegen** (Codex CLI, `codex exec -i <ref> …`) ограничен квотой; при исчерпании — обходное решение и дефект на ассет. Ожидание квоты: [scripts/README-quota.md](scripts/README-quota.md).
 - **Bruna:** киберрука — анатомически **правая**. Смотрит вправо — рука к камере; смотрит влево — на дальней стороне. Спрайты Bruna не зеркалить; в старых промптах ASSET_PROMPTS.md ошибочно написано `LEFT`.
-- Ячейка 3 каждой строки `venus-gang-sheet.png` нарисована в обратную сторону — используйте `attackContactFrame()`, не `base + 3`.
+- Ячейка 3 каждой строки `venus-gang-sheet.png` — кадр контакта по направлению строки. Реакции на попадание и смерть используют стойку с трансформациями.

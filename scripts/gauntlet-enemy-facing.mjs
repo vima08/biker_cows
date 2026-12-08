@@ -35,7 +35,7 @@ try {
   const player = snapshot.players[0];
   const raider = snapshot.enemies.find(enemy => enemy.kind === 'raider' && enemy.attackPhase === 'contact');
   const targetDirection = Math.sign(player.x - raider.x) || raider.facing;
-  const expectedContactFrame = raider.facing > 0 ? 7 : 3;
+  const expectedContactFrame = raider.facing > 0 ? 3 : 7;
   const dataURL = await page.evaluate(() => document.querySelector('canvas').toDataURL('image/png'));
   await writeFile(path.join(outputDir, `raider-contact-facing-${raider.facing}.png`), Buffer.from(dataURL.split(',')[1], 'base64'));
   if (raider.facing !== targetDirection) throw new Error(`Logical facing ${raider.facing} points away from player ${targetDirection}`);

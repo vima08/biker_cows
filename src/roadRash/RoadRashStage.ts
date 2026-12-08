@@ -21,6 +21,32 @@ const HORIZON = 334;
 const VANISH_X = 466;
 const ROAD_BOTTOM = 524;
 const MAX_SPEED = 224;
+
+/**
+ * The panorama was painted with a static orange centre line. A line that does
+ * not travel kills the sense of speed (C01), so the plate is retouched once at
+ * load (asphalt cloned over the painted dashes) and the dashes are redrawn as
+ * world-anchored markers. These helpers describe the painted line in 960x540
+ * projection space and the moving replacement.
+ */
+export const CENTRE_DASH_PERIOD = 96;
+export const CENTRE_DASH_LENGTH = 40;
+export function paintedCentreLineSpan(y: number): { left: number; right: number } {
+  const t = (y - HORIZON) / (ROAD_BOTTOM - HORIZON);
+  return { left: 459 - 5 * t, right: 467 + 43 * t };
+}
+export const STRIKE_LIFE = .16;
+/** Weapon tip (beside the heroine) to the struck rival's torso, in screen space. */
+export function strikeStreak(riderX: number, attackSide: number, targetX: number, targetGroundY: number, targetScale: number): { fromX: number; fromY: number; toX: number; toY: number } {
+  return { fromX: riderX + attackSide * 62, fromY: ROAD_BOTTOM - 92, toX: targetX, toY: targetGroundY - 70 * targetScale };
+}
+/** Near edges (relative distance) of every centre dash currently on the road. */
+export function centreDashMarkers(visualDistance: number, reach = 620): number[] {
+  const offset = ((visualDistance % CENTRE_DASH_PERIOD) + CENTRE_DASH_PERIOD) % CENTRE_DASH_PERIOD;
+  const markers: number[] = [];
+  for (let marker = -offset; marker < reach; marker += CENTRE_DASH_PERIOD) markers.push(marker);
+  return markers;
+}
 const BOSS_DEFEAT_DURATION = 1.05;
 
 // Atlas display sizes are expressed in projection-space pixels. A near car is
@@ -33,15 +59,15 @@ const BOSS_ATLAS_HEIGHT = 134;
 const PLAYER_ATLAS_WIDTH = 112;
 const PLAYER_ATLAS_HEIGHT = 140;
 
-/**
- * The heroine atlas only has right-side swings, so a left-side attack mirrors
- * the rear-view sprite. Mirroring also moves Bruna's cyberarm (canonically her
- * right arm) to the left, so only the wind-up and strike cels (1-4), which
- * carry the attack direction, are mirrored; neutral cels 0 and 5 never are.
- * D-12 tracks authored left-side cels that would remove the mirror entirely.
- */
+/** The right atlas can supply directional cels 1–4 while the left atlas loads. */
 export function heroineAtlasFlip(atlasFrame: number, actionFacing: boolean, attackSide: number): boolean {
   return actionFacing && attackSide < 0 && atlasFrame >= 1 && atlasFrame <= 4;
+}
+
+export function selectHeroineAtlas(atlasFrame: number, actionFacing: boolean, attackSide: number, leftReady: boolean): { atlas: 'right' | 'left'; flip: boolean } {
+  const leftAttack = heroineAtlasFlip(atlasFrame, actionFacing, attackSide);
+  if (leftAttack && leftReady) return { atlas: 'left', flip: false };
+  return { atlas: 'right', flip: leftAttack };
 }
 
 type EntityKind = RoadRashEntitySnapshot['kind'];
@@ -143,6 +169,8 @@ export class RoadRashStage {
   private visualDistance = 0;
   private impactFreeze = 0;
   private impactFlash = 0;
+  /** C02: screen-space streak that visibly joins the weapon to the rival it hit. */
+  private strike: { fromX: number; fromY: number; toX: number; toY: number; life: number; colour: string } | null = null;
   private shake = 0;
   private score = 0;
   private confirmedHits = 0;
@@ -162,8 +190,11 @@ export class RoadRashStage {
   private readonly finishArch: HTMLImageElement | null;
   private readonly ridersAtlas: HTMLImageElement | null;
   private ridersAtlasCanvas: RiderAtlas | null = null;
+  private roadPlateCanvas: HTMLCanvasElement | null = null;
   private readonly heroinesAtlas: HTMLImageElement | null;
   private heroinesAtlasCanvas: RiderAtlas | null = null;
+  private readonly heroinesLeftAtlas: HTMLImageElement | null;
+  private heroinesLeftAtlasCanvas: RiderAtlas | null = null;
 
   constructor(options: RoadRashStageOptions = {}) {
     this.rngState = (options.seed ?? 0x9e3779b9) >>> 0;
@@ -191,6 +222,11 @@ export class RoadRashStage {
     if (this.heroinesAtlas) {
       this.heroinesAtlas.addEventListener('load', () => this.prepareAtlas(this.heroinesAtlas, canvas => { this.heroinesAtlasCanvas = canvas; }), { once: true });
       this.heroinesAtlas.src = assetUrl('assets/road-rash/road-rash-heroines-atlas-v1.png');
+    }
+    this.heroinesLeftAtlas = typeof Image === 'undefined' ? null : new Image();
+    if (this.heroinesLeftAtlas) {
+      this.heroinesLeftAtlas.addEventListener('load', () => this.prepareAtlas(this.heroinesLeftAtlas, canvas => { this.heroinesLeftAtlasCanvas = canvas; }), { once: true });
+      this.heroinesLeftAtlas.src = assetUrl('assets/road-rash/road-rash-heroines-left-v1.png');
     }
     if (this.introTimer === 0) this.statusValue = options.debugBoss ? 'boss' : 'racing';
     if (options.debugBoss) {
@@ -237,6 +273,7 @@ export class RoadRashStage {
     this.elapsed += dt;
     this.stateTimer += dt;
     this.impactFlash = Math.max(0, this.impactFlash - dt);
+    if (this.strike && (this.strike.life -= dt) <= 0) this.strike = null;
     if (this.impactFreeze > 0) {
       this.impactFreeze = Math.max(0, this.impactFreeze - dt);
       this.shake = Math.max(0, this.shake - dt * 10);
@@ -553,8 +590,14 @@ export class RoadRashStage {
         this.impactFlash = .085;
         this.score += entity.kind === 'boss' ? 400 : 180;
         this.shake = Math.max(this.shake, 5);
+        // The rival is drawn at its shoved lane from this frame on.
         const impact = this.project(dz, entity.lane);
-        this.emitImpact(lerp(this.project(0, this.rider.lane).x, impact.x, .58), impact.y - 88 * impact.scale, entity.kind === 'boss' ? '#fde047' : '#fef08a');
+        // The burst lands on the rival's body and a streak bridges the gap
+        // from the weapon, so the frame itself shows what connected.
+        const riderX = this.project(0, this.rider.lane).x;
+        const strikeColour = entity.kind === 'boss' ? '#fde047' : '#fef08a';
+        this.strike = { ...strikeStreak(riderX, this.rider.attackSide, impact.x, impact.y, impact.scale), life: STRIKE_LIFE, colour: strikeColour };
+        this.emitImpact(this.strike.toX, this.strike.toY, strikeColour);
         this.emitSound('melee_hit', .9, entity.kind === 'boss' ? .72 : .94);
         if (entity.hp <= 0) this.defeatRival(entity);
       }
@@ -738,6 +781,7 @@ export class RoadRashStage {
     this.drawRoad(ctx);
     this.drawForegroundMotion(ctx);
     this.drawWorldObjects(ctx);
+    this.drawStrike(ctx);
     this.drawParticles(ctx);
     ctx.restore();
     this.drawHud(ctx);
@@ -752,7 +796,7 @@ export class RoadRashStage {
     if (hasPanorama && this.panorama) {
       // The asset was authored at exactly 16:9. Showing the whole frame preserves
       // its road, foreground industry and generous vertical depth.
-      ctx.drawImage(this.panorama, 0, 0, this.panorama.naturalWidth, this.panorama.naturalHeight, 0, 0, W, H);
+      ctx.drawImage(this.roadPlate(), 0, 0, this.panorama.naturalWidth, this.panorama.naturalHeight, 0, 0, W, H);
       ctx.fillStyle = '#15082518'; ctx.fillRect(0, 0, W, H);
     }
     if (!hasPanorama) {
@@ -780,6 +824,27 @@ export class RoadRashStage {
     ctx.globalAlpha = 1;
   }
 
+  /** Panorama with the painted centre dashes cloned out; built once per image. */
+  private roadPlate(): CanvasImageSource {
+    const image = this.panorama!;
+    if (this.roadPlateCanvas) return this.roadPlateCanvas;
+    if (typeof document === 'undefined') return image;
+    const plate = document.createElement('canvas');
+    plate.width = image.naturalWidth; plate.height = image.naturalHeight;
+    const plateCtx = plate.getContext('2d')!;
+    plateCtx.imageSmoothingEnabled = false;
+    plateCtx.drawImage(image, 0, 0);
+    const k = plate.width / W;
+    for (let sy = Math.ceil((HORIZON + 3) * k); sy < plate.height; sy++) {
+      const span = paintedCentreLineSpan(sy / k);
+      const left = Math.floor((span.left - 2) * k), width = Math.ceil((span.right - span.left + 4) * k);
+      // Clean asphalt lies immediately to the left of the painted line.
+      plateCtx.drawImage(image, left - width - Math.ceil(2 * k), sy, width, 1, left, sy, width, 1);
+    }
+    this.roadPlateCanvas = plate;
+    return plate;
+  }
+
   private roadCurve(atDistance: number): number {
     // This course runs through the monumental straight seen in the panorama.
     // Tiny lateral drift supplies motion while keeping overlays registered.
@@ -799,6 +864,27 @@ export class RoadRashStage {
   private drawRoad(ctx: CanvasRenderingContext2D): void {
     // Moving seams are translucent: the detailed authored asphalt remains the
     // hero, while their acceleration gives an unmistakable sense of speed.
+    // Centre dashes: far to near so closer paint overlaps cleanly.
+    for (const marker of centreDashMarkers(this.visualDistance).reverse()) {
+      const far = this.project(Math.min(619, marker + CENTRE_DASH_LENGTH), 0);
+      const near = this.project(Math.max(-18, marker), 0);
+      if (near.y <= HORIZON + 4 || far.y >= H || near.y - far.y < 1) continue;
+      const farHalf = Math.max(.6, far.roadHalf * .046), nearHalf = Math.max(1, near.roadHalf * .046);
+      const quad = (grow: number, colour: string) => {
+        ctx.fillStyle = colour; ctx.beginPath();
+        ctx.moveTo(px(far.x - farHalf - grow), px(far.y - grow)); ctx.lineTo(px(far.x + farHalf + grow), px(far.y - grow));
+        ctx.lineTo(px(near.x + nearHalf + grow), px(near.y + grow)); ctx.lineTo(px(near.x - nearHalf - grow), px(near.y + grow));
+        ctx.closePath(); ctx.fill();
+      };
+      ctx.globalAlpha = clamp(near.scale * 4, .35, 1);
+      if (near.scale > .18) quad(Math.max(1, near.scale * 2.4), '#0d0a18');
+      quad(0, '#e8861c');
+      if (near.y - far.y > 6) {
+        ctx.fillStyle = '#ffb347';
+        ctx.fillRect(px(far.x - farHalf), px(far.y), Math.max(1, px(farHalf * 2)), Math.max(1, px((near.y - far.y) * .22)));
+      }
+    }
+    ctx.globalAlpha = 1;
     const offset = this.visualDistance % 78;
     for (let marker = -offset; marker < 620; marker += 78) {
       const a = this.project(marker + 24, 0); const b = this.project(marker, 0);
@@ -1039,11 +1125,6 @@ export class RoadRashStage {
     return this.drawAtlasFrame(ctx,this.ridersAtlasCanvas,row,frame,x,y,width,height,flip);
   }
 
-  private drawHeroineAtlasFrame(ctx:CanvasRenderingContext2D,frame:number,x:number,y:number,width:number,height:number,flip=false):boolean{
-    const row = this.rider.hero === 'cassia' ? 0 : this.rider.hero === 'bruna' ? 1 : 2;
-    return this.drawAtlasFrame(ctx,this.heroinesAtlasCanvas,row,frame,x,y,width,height,flip);
-  }
-
   /** Rear-view rolling tread and foreshortened spokes, inside the authored tyre. */
   private drawRollingWheel(ctx: CanvasRenderingContext2D, width: number, height: number, distance: number, flip = false): void {
     ctx.save();
@@ -1246,8 +1327,10 @@ export class RoadRashStage {
     ctx.save();ctx.translate(px(x+recoilShift),ROAD_BOTTOM);ctx.rotate(this.rider.lean*.075);
     if (this.rider.hitFlash > 0) ctx.filter = 'brightness(2.8) saturate(0)';
     const actionFacing = this.rider.attackTimer > 0 || this.rider.playerRecoil > 0;
-    const flip = heroineAtlasFlip(atlasFrame, actionFacing, this.rider.attackSide);
-    const atlasDrawn=this.drawHeroineAtlasFrame(ctx,atlasFrame,0,0,PLAYER_ATLAS_WIDTH,PLAYER_ATLAS_HEIGHT,flip);
+    const { atlas, flip } = selectHeroineAtlas(atlasFrame, actionFacing, this.rider.attackSide, this.heroinesLeftAtlasCanvas !== null);
+    const heroineAtlas = atlas === 'left' ? this.heroinesLeftAtlasCanvas : this.heroinesAtlasCanvas;
+    const row = this.rider.hero === 'cassia' ? 0 : this.rider.hero === 'bruna' ? 1 : 2;
+    const atlasDrawn = this.drawAtlasFrame(ctx, heroineAtlas, row, atlasFrame, 0, 0, PLAYER_ATLAS_WIDTH, PLAYER_ATLAS_HEIGHT, flip);
     if (atlasDrawn) this.drawRollingWheel(ctx, PLAYER_ATLAS_WIDTH, PLAYER_ATLAS_HEIGHT, this.rider.wheelDistance, flip);
     ctx.restore();
     if(atlasDrawn){
@@ -1316,6 +1399,27 @@ export class RoadRashStage {
       ctx.fillStyle = '#fff4a3'; ctx.fillRect(this.rider.attackSide * (reach + 44), -8, this.rider.attackSide * 10, 12);
       ctx.restore();
     } else { ctx.fillRect(-39, -105, 18, 9); ctx.fillRect(22, -105, 18, 9); }
+    ctx.restore();
+  }
+
+  private drawStrike(ctx: CanvasRenderingContext2D): void {
+    const strike = this.strike;
+    if (!strike) return;
+    const fade = clamp(strike.life / STRIKE_LIFE, 0, 1);
+    const dx = strike.toX - strike.fromX, dy = strike.toY - strike.fromY;
+    const steps = Math.max(3, Math.round(Math.hypot(dx, dy) / 10));
+    ctx.save();
+    // Stepped 4px blocks that thicken toward the target: a pixel-art smear.
+    for (let index = 0; index <= steps; index++) {
+      const t = index / steps;
+      if (t < 1 - fade * 1.4) continue; // the tail dissolves first
+      const size = 4 + Math.round(t * 2) * 4;
+      const x = Math.round((strike.fromX + dx * t) / 4) * 4, y = Math.round((strike.fromY + dy * t) / 4) * 4;
+      ctx.globalAlpha = fade * (.35 + t * .65);
+      ctx.fillStyle = '#ff9d3c'; ctx.fillRect(x - size / 2 - 2, y - size / 2 - 2, size + 4, size + 4);
+      ctx.fillStyle = strike.colour; ctx.fillRect(x - size / 2, y - size / 2, size, size);
+      if (t > .6) { ctx.fillStyle = '#ffffff'; ctx.fillRect(x - 2, y - 2, 4, 4); }
+    }
     ctx.restore();
   }
 

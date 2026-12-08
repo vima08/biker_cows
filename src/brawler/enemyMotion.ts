@@ -62,17 +62,7 @@ const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
 const baseFrame = (enemy: BrawlerEnemy): number =>
   (enemy.kind === 'bruiser' ? 8 : enemy.kind === 'shocker' ? 16 : 0) + (enemy.facing > 0 ? 0 : 4);
 
-/**
- * Raider and shocker are internally inconsistent in the source atlas: their
- * idle/walk cels follow the normal row direction, but cel 3 in each row was
- * authored punching/firing the opposite way. Swap only that contact cel;
- * swapping the complete row makes the enemies walk backwards.
- */
-const attackContactFrame = (enemy: BrawlerEnemy): number => {
-  const base = enemy.kind === 'bruiser' ? 8 : enemy.kind === 'shocker' ? 16 : 0;
-  if (enemy.kind === 'bruiser') return base + (enemy.facing > 0 ? 3 : 7);
-  return base + (enemy.facing > 0 ? 7 : 3);
-};
+const attackContactFrame = (enemy: BrawlerEnemy): number => baseFrame(enemy) + 3;
 
 function pose(frame: number, options: Partial<Omit<EnemyMotionPose, 'frame'>> = {}): EnemyMotionPose {
   return {
@@ -161,12 +151,8 @@ function bossPose(enemy: BrawlerEnemy): EnemyMotionPose {
   });
 }
 
-/*
- * Cel 3 of every gang row is an attack authored facing the OPPOSITE way (see
- * attackContactFrame). It must never be used for hit reactions or deaths:
- * flashing it on every combo hit read as the enemy spinning back and forth.
- * Reactions use the idle/walk cels of the enemy's own row plus transforms.
- */
+// Hit and death reactions transform the idle cel so the silhouette stays
+// continuous when the enemy takes a hit, including during its own windup.
 function commonDeathPose(enemy: BrawlerEnemy, base: number): EnemyMotionPose {
   const progress = clamp01(enemy.phase / .78);
   const facing = enemy.facing;

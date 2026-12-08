@@ -1,3 +1,5 @@
+import { drawActThreeEmbers, drawActThreeSky } from './rider/actThreeAtmosphere';
+import { fillPixelBolt, fillPixelDisc, fillPixelRing } from './core/pixelFx';
 import {
   drawBoss as drawPixelBoss,
   drawEnemy as drawPixelEnemy,
@@ -1686,6 +1688,7 @@ export class VenusGame {
           background.imageSmoothingEnabled=false;
           foreground.imageSmoothingEnabled=false;
           drawEnvironment(background,environment,false);
+          if(this.campaignAct===3)drawActThreeSky(background,environment.time);
           foreground.clearRect(0,0,W,H);
           drawEnvironmentForeground(foreground,environment);
           this.bossEnvironmentCacheValid=true;
@@ -1696,6 +1699,7 @@ export class VenusGame {
       this.bossEnvironmentCacheValid=false;
       this.bossEnvironmentFrame=0;
       drawEnvironment(c,environment,false);
+      if(this.campaignAct===3)drawActThreeSky(c,environment.time);
     }
     // Ground objects use road contact. Flight altitude is not road depth.
     const objects:Array<{y:number;order:number;draw:()=>void}>=[];
@@ -1709,6 +1713,7 @@ export class VenusGame {
     for(const e of this.enemies.filter(enemy=>enemy.aerial).sort((a,b)=>a.y-b.y))this.drawEnemyWithImpacts(e);
     for(const s of this.shots)this.drawShot(s);
     for(const q of this.particles)this.drawParticle(q);
+    if(this.campaignAct===3)drawActThreeEmbers(c,environment.time);
     if(bossEncounter)c.drawImage(this.bossForegroundCache,0,0);
     else drawEnvironmentForeground(c,environment);
     // Collectibles stay readable above actors, effects and foreground scenery.
@@ -2240,12 +2245,16 @@ export class VenusGame {
     }else if(s.kind==='laser'){
       c.fillStyle='#8b185e';c.beginPath();c.moveTo(-38-pulse*2,0);c.lineTo(-25,-6);c.lineTo(32+pulse,0);c.lineTo(-25,6);c.closePath();c.fill();c.fillStyle='#ff55b5';c.beginPath();c.moveTo(-29,0);c.lineTo(-17,-4);c.lineTo(35,0);c.lineTo(-17,4);c.closePath();c.fill();c.fillStyle='#fff4fc';c.fillRect(-18,-2,52,4);
     }else if(s.kind==='rockets'){
-      c.fillStyle='#a62c25';c.fillRect(-28-pulse*2,-6,20+pulse*2,12);c.fillStyle='#272331';c.fillRect(-10,-8,24,16);c.fillStyle='#e3e0e8';c.fillRect(-6,-4,22,8);
+      c.fillStyle='#ff8a2a';c.fillRect(-30-pulse*2,-4,14+pulse*2,8);c.fillStyle='#ffe27a';c.fillRect(-20,-2,8,4);c.fillStyle='#1b1626';c.fillRect(-14,-8,8,16);c.fillRect(-10,-6,26,12);c.fillRect(16,-4,4,8);c.fillStyle='#e3e0e8';c.fillRect(-6,-4,20,8);c.fillStyle='#c8362c';c.fillRect(10,-4,6,8);c.fillRect(-12,-6,4,4);c.fillRect(-12,2,4,4);c.fillStyle='#fff';c.fillRect(-4,-4,12,2);
     }else if(s.kind==='orb'){
-      const step=(Math.floor(age*12+(s.phase??0))&1)*2,outer=px(s.r+8+step),inner=px(s.r+3);
-      c.globalCompositeOperation='lighter';c.strokeStyle='#57135f';c.lineWidth=2;c.strokeRect(-outer,-outer,outer*2,outer*2);c.strokeStyle=s.color;c.lineWidth=2;c.strokeRect(-inner,-inner,inner*2,inner*2);c.fillStyle='#fff4ff';c.fillRect(-4,-4,8,8);
+      const beat=Math.floor(age*12+(s.phase??0))&1;
+      // Orbs are round: undo the travel rotation so the stepped disc stays pixel-aligned.
+      c.rotate(-Math.atan2(s.vy,s.vx));
+      fillPixelDisc(c,s.r+8,'#2a0a33');fillPixelDisc(c,s.r+4,s.color);fillPixelDisc(c,Math.max(4,s.r-2),beat?'#ffd9ff':'#fff4ff');
+      c.fillStyle='#ffffff';c.fillRect(-4,-8,4,4);
+      if(beat){c.globalAlpha=.55;fillPixelRing(c,s.r+16,4,s.color);}
     }else{
-      c.fillStyle='#421026';c.fillRect(-18-pulse,-8,28+pulse,16);c.fillStyle=s.color;c.fillRect(-10,-6,22,12);c.fillStyle='#fff0d1';c.fillRect(0,-2,12,4);
+      fillPixelBolt(c,22+pulse,18,12,'#2c0a1c');fillPixelBolt(c,14+pulse,14,8,s.color);fillPixelBolt(c,2,12,4,'#fff0d1');
     }
     c.restore();
   }
@@ -2266,11 +2275,11 @@ export class VenusGame {
     }else if(q.kind==='shard'){
       const size=px(Math.max(4,q.size));c.fillStyle=q.color;c.fillRect(-size,-px(size*.5),size*2,size);c.fillStyle='#fff';c.fillRect(0,-2,size,2);
     }else if(q.kind==='blast'){
-      const r=px(Math.max(4,q.size*(.18+progress*.86))),core=px(Math.max(4,r*.5));c.globalCompositeOperation='lighter';c.globalAlpha=Math.min(1,a*1.7);c.fillStyle=progress<.22?'#fffde0':progress<.58?'#ffad35':q.color;c.fillRect(-core,-core,core*2,core*2);c.globalAlpha=a*.9;c.strokeStyle=progress<.35?'#fff8c7':'#ff6638';c.lineWidth=4;c.strokeRect(-r,-r,r*2,r*2);if(progress>.42){const outer=px(r*1.28);c.globalAlpha=a*.65;c.strokeStyle=q.color;c.lineWidth=2;c.strokeRect(-outer,-outer,outer*2,outer*2);}
+      const r=px(Math.max(4,q.size*(.18+progress*.86))),core=px(Math.max(4,r*.5));c.globalCompositeOperation='lighter';c.globalAlpha=Math.min(1,a*1.7);fillPixelDisc(c,core,progress<.22?'#fffde0':progress<.58?'#ffad35':q.color);c.globalAlpha=a*.9;fillPixelRing(c,r,progress<.5?8:4,progress<.35?'#fff8c7':'#ff6638');if(progress>.42){c.globalAlpha=a*.65;fillPixelRing(c,r*1.28,4,q.color);}
     }else if(q.kind==='spark'){
       const length=px(clamp(Math.hypot(q.vx,q.vy)*.035,4,18));c.rotate(Math.atan2(q.vy,q.vx));c.fillStyle=q.color;c.fillRect(-length,-2,length,4);
     }else if(q.kind==='ring'){
-      const r=px(Math.max(4,q.size*(1-a+1)));c.strokeStyle=q.color;c.lineWidth=2;c.strokeRect(-r,-r,r*2,r*2);
+      const r=px(Math.max(4,q.size*(1-a+1)));fillPixelRing(c,r,4,q.color);
     }else{const size=px(Math.max(2,q.size));c.fillStyle=q.color;c.fillRect(-size/2,-size/2,size,size);}
     c.restore();
   }
@@ -2327,8 +2336,16 @@ export class VenusGame {
     const c=this.ctx,panel=INTRO_PANELS[this.introPanel],image=this.introArt[this.introPanel];
     const phase=clamp(this.introClock/panel.duration,0,1),ease=phase*phase*(3-2*phase);
     const next=INTRO_PANELS[this.introPanel+1];
-    const fade=clamp(Math.min(panel.hardCut?1:this.introClock/.36,next?.hardCut?1:(panel.duration-this.introClock)/.34),0,1);
-    c.fillStyle='#03020a';c.fillRect(0,0,W,H);c.save();c.globalAlpha=fade;
+    const [restImage, blastImage] = this.introArt;
+    const beachArtReady = restImage?.complete && restImage.naturalWidth > 0 && blastImage?.complete && blastImage.naturalWidth > 0;
+    const holdOpening = this.introPanel === 0 && beachArtReady;
+    const fade=clamp(Math.min(panel.hardCut?1:this.introClock/.36,holdOpening||next?.hardCut?1:(panel.duration-this.introClock)/.34),0,1);
+    c.fillStyle='#03020a';c.fillRect(0,0,W,H);c.save();
+    if (this.introPanel === 1 && fade < 1 && beachArtReady) {
+      const rest = INTRO_PANELS[0];
+      this.drawCinematicPlate(restImage,rest,rest.duration,1,1);
+    }
+    c.globalAlpha=fade;
     const blastShake=this.introPanel===1&&this.introClock<.55?(1-this.introClock/.55)*7:0;
     if(blastShake)c.translate(Math.sin(this.introClock*91)*blastShake,Math.cos(this.introClock*73)*blastShake*.45);
     if(image?.complete&&image.naturalWidth>0){

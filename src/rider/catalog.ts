@@ -8,13 +8,9 @@ export const HEROES: readonly HeroSpec[] = [
 ];
 
 export const INTRO_PANELS: readonly IntroPanel[] = [
-  // Panels 01 and 02 share one painting so the heroines' beachwear can never
-  // drift between shots: 01 is a calm close-up on the left half (the blast is
-  // off-frame), 02 hard-cuts into a pull-back that reveals the explosion.
-  { src: assetUrl('assets/intro/venus-beach-02-blast.jpg'), kicker: 'VENUS BEACH // 18:42 LOCAL', title: 'A PERFECT DAY OFF.', caption: 'CASSIA: "Quiet suits us."   BRUNA: "Last set."   NOVA (offshore): "Last wave!"', duration: 5.2, pan: 0,
-    camera: { from: { x: .01, y: .02, w: .6 }, to: { x: .035, y: .035, w: .55 } } },
-  { src: assetUrl('assets/intro/venus-beach-02-blast.jpg'), kicker: 'THEN THE HORIZON BLINKS.', title: 'KRA-KOOM!', caption: 'One blast. Three heads turn. The day off is officially over.', duration: 4.1, pan: 0, hardCut: true,
-    camera: { from: { x: .035, y: .035, w: .55 }, to: { x: .012, y: .006, w: .976 }, moveTime: .9 } },
+  { src: assetUrl('assets/intro/venus-beach-01-rest.jpg'), kicker: 'VENUS BEACH // 18:42 LOCAL', title: 'A PERFECT DAY OFF.', caption: 'CASSIA: "Quiet suits us."   BRUNA: "Last set."   NOVA (offshore): "Last wave!"', duration: 5.2, pan: 0,
+    camera: { from: { x: 0, y: 0, w: 1 }, to: { x: .008, y: 0, w: .984 } } },
+  { src: assetUrl('assets/intro/venus-beach-02-blast.jpg'), kicker: 'THEN THE HORIZON BLINKS.', title: 'KRA-KOOM!', caption: 'One blast. Three heads turn. The day off is officially over.', duration: 4.1, pan: 0 },
   { src: assetUrl('assets/intro/venus-beach-03-jackets.jpg'), kicker: 'NO SPEECHES. NO HESITATION.', title: 'SUIT UP.', caption: 'Beachwear off, road leather on. Engines warm before the smoke clears.', duration: 4.2, pan: -8 },
   { src: assetUrl('assets/intro/venus-beach-04-ride.jpg'), kicker: 'VACATION STATUS: CANCELLED', title: 'GIRLS... RIDE.', caption: 'The Venus skyway is waiting - and trouble never waits politely.', duration: 4.6, pan: 14 },
 ];
